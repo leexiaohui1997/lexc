@@ -2,4 +2,5 @@
 
 .lingma/*
 
+dist/
 node_modules/
