@@ -1,0 +1,8 @@
+allowBuilds:
+  unrs-resolver: true
+
+packages:
+  - 'app/*'
+  - 'server/*'
+  - 'shared/*'
+  - 'packages/*'

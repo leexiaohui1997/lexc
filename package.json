@@ -1,0 +1,39 @@
+{
+  "name": "lexc-monorepo",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint . --ext .js,.ts,.tsx,.jsx",
+    "lint:fix": "eslint . --ext .js,.ts,.tsx,.jsx --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "husky install",
+    "type-check": "pnpm -r -if-present run type-check"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.4",
+    "@types/node": "^20.10.0",
+    "eslint": "^9.39.4",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-import-x": "^4.16.2",
+    "globals": "15",
+    "husky": "^8.0.3",
+    "lint-staged": "^15.2.0",
+    "prettier": "^3.8.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.58.2"
+  },
+  "lint-staged": {
+    "*.{js,jsx,ts,tsx,mjs,cjs}": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*": "prettier --write --ignore-unknown"
+  },
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": "=22.19.0",
+    "pnpm": "=10.33.0"
+  }
+}
