@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "changeset": "node ./scripts/changeset.js",
+    "version-packages": "changeset version",
+    "release": "pnpm build && changeset publish",
+    "build": "pnpm -r -if-present run build",
     "lint": "eslint . --ext .js,.ts,.tsx,.jsx",
     "lint:fix": "eslint . --ext .js,.ts,.tsx,.jsx --fix",
     "format": "prettier --write .",
