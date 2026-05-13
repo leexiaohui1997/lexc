@@ -1,12 +1,42 @@
 {
   "name": "@lexc/meta-function",
   "version": "0.0.0",
+  "description": "元函数工具库，提供类型推导和转换功能",
   "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "author": "橙续缘<1287338537@qq.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/leexiaohui1997/lexc.git",
+    "directory": "shared/meta-function"
+  },
+  "keywords": [
+    "typescript",
+    "meta-function",
+    "utils",
+    "types"
+  ],
   "scripts": {
     "dev": "tsc --watch",
     "build": "tsc",
-    "prebuild": "rimraf dist"
+    "prebuild": "rimraf dist",
+    "type-check": "tsc --noEmit"
   },
   "devDependencies": {
     "rimraf": "^6.1.3",
