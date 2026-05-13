@@ -1,84 +1,96 @@
 ---
 name: auto-changeset-generator
-description: 自动分析 git 变更并生成 changeset 文件。通过比较最近 release tag 或 main 分支的差异，识别需要发布的包，并根据代码变更自动生成符合规范的 changeset message。当用户提到生成 changeset、准备发布、或分析代码变更时自动使用。
+description: 自动分析 git 变更并生成 changeset 文件。通过比较 dev 与 main 分支的差异，识别需要发布的包，并根据代码变更自动生成符合规范的 changeset message。当用户提到生成 changeset、准备发布、或分析代码变更时自动使用。
 ---
 
 # Auto Changeset Generator
 
 自动分析 git 变更并生成 changeset 文件的技能。
 
+## 前置条件
+
+**必须满足以下条件才能执行：**
+
+1. 当前分支必须是 `dev`
+2. 工作区必须是干净的（无未提交的变更）
+
+### 验证命令
+
+```bash
+# 检查当前分支
+git branch --show-current
+
+# 检查是否有未提交的变更
+git status
+```
+
+**如果不满足条件：**
+
+- 不在 dev 分支 → 提示用户切换到 dev 分支：`git checkout dev`
+- 工作区不干净 → 提示用户先提交或暂存变更：`git add . && git commit -m "..."` 或 `git stash`
+
 ## 工作流程
 
-### 步骤 1: 查找最近的 release tag
+### 步骤 1: 验证前置条件
+
+**1.1 检查当前分支**
 
 ```bash
-# 列出所有 changeset-release- 前缀的 tag
-git tag -l 'changeset-release-*' | sort
+CURRENT_BRANCH=$(git branch --show-current)
+
+if [ "$CURRENT_BRANCH" != "dev" ]; then
+    echo "❌ 错误: 当前不在 dev 分支（当前在: $CURRENT_BRANCH）"
+    echo "请先切换到 dev 分支: git checkout dev"
+    exit 1
+fi
 ```
 
-从输出中找出日期最近的一个 tag（格式：`changeset-release-YYMMDDHHmmss`）。
-
-### 步骤 2: 确定 diff 策略
-
-**情况 A：如果找到最近的 tag**
-
-比较 main 分支 HEAD 与该 tag 的差异：
+**1.2 检查工作区状态**
 
 ```bash
-DIFF_TARGET="changeset-release-260514050000"  # 替换为实际的最近 tag
-git diff $DIFF_TARGET..HEAD --name-only
+# 检查是否有未提交的变更
+if [ -n "$(git status --porcelain)" ]; then
+    echo "❌ 错误: 工作区有未提交的变更"
+    echo "请先提交或暂存变更:"
+    echo "  git add . && git commit -m '...'"
+    echo "  或 git stash"
+    exit 1
+fi
 ```
 
-这会显示自上次发布以来 main 分支上的所有变更。
-
-**情况 B：如果没有找到任何 tag**
-
-这是首次发布，需要分析 main 分支的所有历史提交，找出所有变更过的文件：
+**1.3 确保 dev 和 main 分支都是最新的**
 
 ```bash
-# 获取 main 分支上所有提交涉及的文件（去重）
-git log --pretty=format: --name-only | sort -u | grep -v '^$'
+git fetch origin dev main
 ```
 
-或者更简单的方式，直接检查当前工作区相对于初始状态的变更：
+### 步骤 2: 比较 dev 与 main 分支的差异
 
 ```bash
-# 如果仓库刚初始化，检查所有 tracked 文件
-git ls-files
+# 获取 dev 分支相对于 main 分支的所有变更文件
+git diff main..dev --name-only
 ```
 
-**推荐做法**：对于无 tag 的情况，通常意味着这是项目的首次发布准备，应该：
-
-1. 检查当前是否有未提交的变更：`git status`
-2. 如果有暂存的变更，使用：`git diff --cached --name-only`
-3. 如果没有暂存变更，提示用户先提交代码或指定一个起始点
+这会显示 main 分支合并到 dev 后，dev 分支上的所有新增和修改的文件。
 
 ### 步骤 3: 获取变更文件列表
 
-根据步骤 2 确定的策略执行相应的命令：
-
-**有 tag 时：**
+基于步骤 2 获取的 diff 结果，保存变更文件列表：
 
 ```bash
-git diff $DIFF_TARGET..HEAD --name-only
+CHANGED_FILES=$(git diff main..dev --name-only)
+
+# 检查是否有变更
+if [ -z "$CHANGED_FILES" ]; then
+    echo "⚠️  dev 分支与 main 分支没有差异"
+    echo "可能 main 已经是最新的，或 dev 还没有新提交"
+    exit 0
+fi
+
+# 显示变更文件
+echo "变更文件:"
+echo "$CHANGED_FILES"
 ```
-
-**无 tag 时（首次发布）：**
-
-```bash
-# 选项 1: 查看暂存区的变更
-git diff --cached --name-only
-
-# 选项 2: 查看工作区的变更（包括未暂存的）
-git diff HEAD --name-only
-
-# 选项 3: 查看所有 tracked 文件（适用于全新项目）
-git ls-files
-```
-
-根据实际情况选择最合适的方式获取变更文件列表。
-
-### 步骤 4: 识别需要发布的包
 
 从变更文件列表中：
 
@@ -94,24 +106,14 @@ git ls-files
 
 ### 步骤 5: 分析每个包的变更内容
 
-对每个需要发布的包：
-
-**有 tag 时：**
+获取每个包从 main 到 dev 的完整 diff：
 
 ```bash
-# 获取该包自上次发布以来的所有变更
-git diff $DIFF_TARGET..HEAD -- shared/meta-function/
+# 获取该包在 dev 分支上相对于 main 的所有变更
+git diff main..dev -- shared/meta-function/
 ```
 
-**无 tag 时（首次发布）：**
-
-```bash
-# 查看该包的所有当前文件（因为是首次发布，所有文件都是新的）
-git ls-files shared/meta-function/
-
-# 或者如果有暂存的变更
-git diff --cached -- shared/meta-function/
-```
+这会显示该包从 main 合并以来所有的代码变更。
 
 ### 步骤 6: 生成 changeset message
 
@@ -148,21 +150,25 @@ pnpm -w run changeset <package-name> -m "<生成的message>" -t patch
 
 ## 示例
 
-### 示例 1: 有 tag 的情况（常规发布）
+### 标准使用场景
 
 ```bash
-# 1. 找到最近的 tag
-$ git tag -l 'changeset-release-*' | sort
-changeset-release-260510080000
-changeset-release-260514050000
+# 1. 验证前置条件
+$ git branch --show-current
+dev
 
-# 2. 比较 main HEAD 与最近 tag 的差异
-$ git diff changeset-release-260514050000..HEAD --name-only
+$ git status
+On branch dev
+nothing to commit, working tree clean
+
+# 2. 获取 dev 相对于 main 的变更
+$ git diff main..dev --name-only
 shared/meta-function/src/index.ts
 shared/meta-function/src/utils.ts
+packages/core/src/helper.ts
 
-# 3. 检测到 shared/meta-function 需要发布
-$ git diff changeset-release-260514050000..HEAD -- shared/meta-function/
+# 3. 分析 shared/meta-function 的变更
+$ git diff main..dev -- shared/meta-function/
 
 # AI 分析后生成 message:
 "优化元函数类型定义
@@ -170,46 +176,57 @@ $ git diff changeset-release-260514050000..HEAD -- shared/meta-function/
 - 添加条件类型支持复杂场景"
 
 # 4. 执行命令:
-pnpm -w run changeset @lexc/meta-function -m "优化元函数类型定义
+$ pnpm -w run changeset @lexc/meta-function -m "优化元函数类型定义
 - 增强泛型约束，提升类型推导准确性
 - 添加条件类型支持复杂场景" -t patch
-```
 
-### 示例 2: 无 tag 的情况（首次发布）
+# 5. 分析 packages/core 的变更
+$ git diff main..dev -- packages/core/
 
-```bash
-# 1. 没有找到任何 changeset-release- tag
-$ git tag -l 'changeset-release-*'
-(空输出)
-
-# 2. 检查当前工作区状态
-$ git status
-On branch main
-Changes to be committed:
-  modified:   shared/meta-function/src/index.ts
-  new file:   shared/meta-function/src/utils.ts
-
-# 3. 获取暂存区的变更文件
-$ git diff --cached --name-only
-shared/meta-function/src/index.ts
-shared/meta-function/src/utils.ts
-
-# 4. 检测到 shared/meta-function 需要发布
-# 查看所有相关文件（首次发布，所有文件都是新内容）
-$ git ls-files shared/meta-function/
-shared/meta-function/package.json
-shared/meta-function/src/index.ts
-shared/meta-function/src/utils.ts
-
-# 5. AI 分析代码内容后生成 message:
-"初始化 meta-function 包
-- 提供基础元函数工具集
-- 支持泛型类型推导和转换"
+# AI 分析后生成 message:
+"修复核心模块辅助函数
+- 修正边界条件处理逻辑
+- 优化错误提示信息"
 
 # 6. 执行命令:
-pnpm -w run changeset @lexc/meta-function -m "初始化 meta-function 包
-- 提供基础元函数工具集
-- 支持泛型类型推导和转换" -t minor
+$ pnpm -w run changeset @lexc/core -m "修复核心模块辅助函数
+- 修正边界条件处理逻辑
+- 优化错误提示信息" -t patch
+```
+
+### 错误场景示例
+
+#### 场景 A: 不在 dev 分支
+
+```bash
+$ git branch --show-current
+main
+
+# ❌ 执行 skill 会报错:
+# "错误: 当前不在 dev 分支（当前在: main）"
+# "请先切换到 dev 分支: git checkout dev"
+
+# ✅ 正确做法:
+$ git checkout dev
+```
+
+#### 场景 B: 工作区不干净
+
+```bash
+$ git status
+On branch dev
+Changes not staged for commit:
+  modified:   shared/meta-function/src/index.ts
+
+# ❌ 执行 skill 会报错:
+# "错误: 工作区有未提交的变更"
+# "请先提交或暂存变更"
+
+# ✅ 正确做法:
+$ git add .
+$ git commit -m "feat: update meta-function"
+# 或
+$ git stash
 ```
 
 ## 注意事项
@@ -230,39 +247,48 @@ pnpm -w run changeset @lexc/meta-function -m "初始化 meta-function 包
 
 set -e
 
-# 1. 查找最近的 tag
-LATEST_TAG=$(git tag -l 'changeset-release-*' | sort | tail -n 1)
+# 1. 验证前置条件
+echo "🔍 验证前置条件..."
 
-# 2. 确定 diff 策略
-if [ -z "$LATEST_TAG" ]; then
-    echo "⚠️  未找到 release tag，使用首次发布模式"
+# 检查当前分支
+CURRENT_BRANCH=$(git branch --show-current)
+if [ "$CURRENT_BRANCH" != "dev" ]; then
+    echo "❌ 错误: 当前不在 dev 分支（当前在: $CURRENT_BRANCH）"
+    echo "请先切换到 dev 分支: git checkout dev"
+    exit 1
+fi
 
-    # 检查是否有暂存的变更
-    STAGED_FILES=$(git diff --cached --name-only 2>/dev/null || echo "")
+# 检查工作区状态
+if [ -n "$(git status --porcelain)" ]; then
+    echo "❌ 错误: 工作区有未提交的变更"
+    echo "请先提交或暂存变更:"
+    echo "  git add . && git commit -m '...'"
+    echo "  或 git stash"
+    exit 1
+fi
 
-    if [ -n "$STAGED_FILES" ]; then
-        echo "检测到暂存区的变更"
-        CHANGED_FILES="$STAGED_FILES"
-    else
-        # 查看所有 tracked 文件
-        echo "查看当前所有 tracked 文件"
-        CHANGED_FILES=$(git ls-files)
-    fi
-else
-    echo "📌 使用 tag: $LATEST_TAG"
-    DIFF_TARGET="$LATEST_TAG"
+echo "✅ 前置条件验证通过"
 
-    # 比较 main HEAD 与 tag 的差异
-    echo "获取自上次发布以来的变更..."
-    CHANGED_FILES=$(git diff $DIFF_TARGET..HEAD --name-only)
+# 2. 确保分支最新
+echo "📥 更新分支信息..."
+git fetch origin dev main
+
+# 3. 获取 dev 相对于 main 的变更
+echo "🔍 获取 dev 分支的变更..."
+CHANGED_FILES=$(git diff main..dev --name-only)
+
+if [ -z "$CHANGED_FILES" ]; then
+    echo "⚠️  dev 分支与 main 分支没有差异"
+    echo "可能 main 已经是最新的，或 dev 还没有新提交"
+    exit 0
 fi
 
 echo ""
-echo "变更文件列表:"
+echo "📄 变更文件列表:"
 echo "$CHANGED_FILES"
 echo ""
 
-# 3. 提取需要发布的包
+# 4. 提取需要发布的包
 # ... (实现包检测和 changeset 生成逻辑)
 ```
 
