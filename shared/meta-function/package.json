@@ -1,6 +1,6 @@
 {
   "name": "@lexc/meta-function",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "元函数工具库，提供类型推导和转换功能",
   "type": "module",
   "main": "./dist/index.js",
